@@ -1,19 +1,32 @@
 package com.smoothx.gaming
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowManager
+import android.view.Display
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,14 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Context
-import android.os.Build
-import android.view.Display
-import android.view.WindowManager as WM
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private val Bg = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -40,155 +55,299 @@ private val Muted = Color(0xFF91A2B8)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(8,13,23)
-        window.navigationBarColor = android.graphics.Color.rgb(8,13,23)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent { SmoothXApp() }
     }
 }
 
 @Composable
 fun SmoothXApp() {
-    val context = LocalContext.current
-    var boosted by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
-    var gameFound by remember { mutableStateOf(findGame(context) != null) }
-    val refresh = remember { getRefreshRate(context) }
-    val progress by animateFloatAsState(if (boosted) 1f else 0f, label = "boost")
+    var tab by remember { mutableIntStateOf(0) }
+    val items = listOf(
+        "Home" to Icons.Default.Home, "Crosshair" to Icons.Default.GpsFixed,
+        "Sensi" to Icons.Default.Tune, "Device" to Icons.Default.Info
+    )
     MaterialTheme(colorScheme = darkColorScheme(
         background = Bg, surface = Panel, primary = Cyan,
-        onBackground = Color.White, onSurface = Color.White
-    )) {
+        onBackground = Color.White, onSurface = Color.White)) {
         Scaffold(
             containerColor = Bg,
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF0D1522), contentColor = Cyan) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.Dashboard, null) }, label = { Text("Home") })
-                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Tools") })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.Info, null) }, label = { Text("Device") })
+                NavigationBar(containerColor = Color(0xFF0D1522)) {
+                    items.forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i },
+                            icon = { Icon(icon, null) },
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Bg, selectedTextColor = Cyan, indicatorColor = Cyan,
+                                unselectedIconColor = Muted, unselectedTextColor = Muted)
+                        )
+                    }
                 }
             }
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(20.dp),
+        ) { pad ->
+            Column(
+                Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                item { Header() }
-                when (selectedTab) {
-                    0 -> {
-                        item {
-                            HeroCard(boosted, progress) {
-                                // Only performs safe, reversible app-level actions.
-                                boosted = !boosted
-                            }
-                        }
-                        item { SectionTitle("GAME LAUNCHER", "Pilih game untuk mulai") }
-                        item {
-                            GameCard(gameFound) {
-                                val launch = findGame(context)
-                                if (launch != null) context.startActivity(launch)
-                                else {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW,
-                                        Uri.parse("https://play.google.com/store/apps/details?id=com.dts.freefireth")))
-                                }
-                            }
-                        }
-                        item { SectionTitle("QUICK STATUS", "Informasi perangkat saat ini") }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(Modifier.weight(1f)) {
-                                    MetricCard("Refresh rate", refresh, "Display")
-                                }
-                                Box(Modifier.weight(1f)) {
-                                    MetricCard("DPI", "Tidak diubah", "System safe")
-                                }
-                            }
-                        }
-                        item {
-                            Text("SmoothX tidak mengubah DPI, resolusi, file game, atau memori Free Fire.",
-                                color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                    1 -> {
-                        item { SectionTitle("OPTIMIZATION TOOLS", "Kontrol aman untuk sesi bermain") }
-                        item { ToolCard("Gaming mode", "Aktifkan mode Jangan Ganggu secara manual melalui Pengaturan.", Icons.Default.SportsEsports) {
-                            context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                        } }
-                        item { ToolCard("Display settings", "Periksa refresh rate yang tersedia di perangkat.", Icons.Default.DisplaySettings) {
-                            context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-                        } }
-                        item { ToolCard("Battery settings", "Gunakan mode performa jika disediakan produsen perangkat.", Icons.Default.BatteryFull) {
-                            context.startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
-                        } }
-                        item { ToolCard("App information", "Kelola izin dan penggunaan baterai SmoothX.", Icons.Default.AppSettingsAlt) {
-                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:" + context.packageName)))
-                        } }
-                        item { Text("Catatan: Android membatasi aplikasi pihak ketiga untuk memaksa FPS, mengubah sensitivitas sentuhan global, atau membersihkan RAM aplikasi lain.", color = Muted, fontSize = 12.sp) }
-                    }
-                    else -> {
-                        item { SectionTitle("DEVICE OVERVIEW", "Ringkasan hardware dan layar") }
-                        item { InfoRow("Model", "${Build.MANUFACTURER} ${Build.MODEL}") }
-                        item { InfoRow("Android", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})") }
-                        item { InfoRow("Refresh rate", refresh) }
-                        item { InfoRow("DPI", "Tidak disentuh oleh SmoothX") }
-                        item { InfoRow("Game package", if (gameFound) "Free Fire terdeteksi" else "Belum terdeteksi") }
-                        item { Text("Refresh rate adalah kemampuan layar, bukan pengukuran FPS game. FPS aktual bergantung pada perangkat, suhu, dan pengaturan game.", color = Muted, fontSize = 12.sp) }
-                    }
+                Header()
+                when (tab) {
+                    0 -> HomeScreen()
+                    1 -> CrosshairScreen()
+                    2 -> SensiScreen()
+                    else -> DeviceScreen()
                 }
             }
         }
     }
 }
+
+// ───────────────────────── HOME ─────────────────────────
+
+@Composable
+fun HomeScreen() {
+    val ctx = LocalContext.current
+    var running by remember { mutableStateOf(OverlayService.isRunning) }
+    var gameFound by remember { mutableStateOf(findGame(ctx) != null) }
+    var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
+    var crossOn by remember { mutableStateOf(CrosshairConfig.load(ctx).enabled) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            running = OverlayService.isRunning
+            gameFound = findGame(ctx) != null
+            overlayOk = Settings.canDrawOverlays(ctx)
+            crossOn = CrosshairConfig.load(ctx).enabled
+            delay(800)
+        }
+    }
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF172C43), Color(0xFF101A2A), Color(0xFF0F3340))))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("YOUR GAME,\nFEEL SMOOTHER.", fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text(if (running) "Overlay aktif di atas game" else "Buka Free Fire + overlay FPS & crosshair",
+                    color = Muted, fontSize = 12.sp)
+            }
+            Icon(Icons.Default.Speed, null, tint = Cyan, modifier = Modifier.size(54.dp))
+        }
+        Button(
+            onClick = {
+                if (running) {
+                    ctx.startService(Intent(ctx, OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
+                    running = false
+                } else if (startSession(ctx)) running = true
+            },
+            modifier = Modifier.fillMaxWidth().height(60.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = if (running) Color(0xFF3A1F2A) else Cyan)
+        ) {
+            Icon(if (running) Icons.Default.Stop else Icons.Default.PlayArrow, null,
+                tint = if (running) Color(0xFFFF6B6B) else Bg, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (running) "STOP" else "START", fontSize = 18.sp, fontWeight = FontWeight.Black,
+                color = if (running) Color(0xFFFF6B6B) else Bg, letterSpacing = 2.sp)
+        }
+    }
+
+    SectionTitle("STATUS", "Pastikan semuanya siap sebelum START")
+    InfoRow("Izin overlay", if (overlayOk) "Aktif ✓" else "Belum (tekan START untuk mengaktifkan)")
+    InfoRow("Free Fire", if (gameFound) "Terdeteksi ✓" else "Belum terpasang")
+    InfoRow("Crosshair", if (crossOn) "ON" else "OFF")
+
+    Text("FPS di jendela mengambang adalah frame rate tampilan (Display FPS) + frame terlama. " +
+            "Android tidak mengizinkan aplikasi biasa membaca FPS internal game lain. " +
+            "Gunakan tombol ✛ untuk crosshair, S untuk nilai sensi, ✕ untuk berhenti.",
+        color = Muted, fontSize = 11.sp)
+}
+
+fun startSession(ctx: Context): Boolean {
+    if (!Settings.canDrawOverlays(ctx)) {
+        Toast.makeText(ctx, "Aktifkan izin \"Tampil di atas aplikasi lain\" lalu tekan START lagi",
+            Toast.LENGTH_LONG).show()
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${ctx.packageName}")))
+        return false
+    }
+    val game = findGame(ctx)
+    if (game == null) {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=com.dts.freefireth")))
+        return false
+    }
+    ContextCompat.startForegroundService(ctx, Intent(ctx, OverlayService::class.java))
+    ctx.startActivity(game)
+    return true
+}
+
+// ───────────────────────── CROSSHAIR ─────────────────────────
+
+@Composable
+fun CrosshairScreen() {
+    val ctx = LocalContext.current
+    var cfg by remember { mutableStateOf(CrosshairConfig.load(ctx)) }
+    var hue by remember { mutableFloatStateOf(190f) }
+    fun upd(n: CrosshairConfig) { cfg = n; n.save(ctx) }
+
+    SectionTitle("CROSSHAIR", "Perubahan langsung tampil di overlay game")
+    CrosshairPreview(cfg)
+
+    PanelCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tampilkan crosshair", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Switch(cfg.enabled, { upd(cfg.copy(enabled = it)) })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Outline hitam", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Switch(cfg.outline, { upd(cfg.copy(outline = it)) })
+        }
+    }
+
+    PanelCard {
+        Text("Style", color = Muted, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CrosshairPainter.styles.forEachIndexed { i, name ->
+                Chip(name, cfg.style == i) { upd(cfg.copy(style = i)) }
+            }
+        }
+        Text("Warna", color = Muted, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CrosshairColors.forEach { c ->
+                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c))
+                    .then(if (cfg.color == c) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                    .clickable { upd(cfg.copy(color = c)) })
+            }
+        }
+        LabeledSlider("Warna custom (hue)", hue.toInt(), 0, 360) {
+            hue = it.toFloat()
+            upd(cfg.copy(color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))))
+        }
+    }
+
+    PanelCard {
+        LabeledSlider("Ukuran", cfg.size, 2, 60, " dp") { upd(cfg.copy(size = it)) }
+        LabeledSlider("Ketebalan", cfg.thickness, 1, 8, " dp") { upd(cfg.copy(thickness = it)) }
+        LabeledSlider("Gap tengah", cfg.gap, 0, 20, " dp") { upd(cfg.copy(gap = it)) }
+        LabeledSlider("Opacity", cfg.opacity, 10, 100, "%") { upd(cfg.copy(opacity = it)) }
+        LabeledSlider("Geser horizontal", cfg.offsetX, -60, 60, " dp") { upd(cfg.copy(offsetX = it)) }
+        LabeledSlider("Geser vertikal", cfg.offsetY, -60, 60, " dp") { upd(cfg.copy(offsetY = it)) }
+    }
+
+    OutlinedButton(onClick = { upd(CrosshairConfig()) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Reset ke default", color = Cyan)
+    }
+    Text("Catatan: overlay crosshair bisa dianggap kecurangan oleh Garena. Gunakan dengan risiko sendiri.",
+        color = Muted, fontSize = 11.sp)
+}
+
+@Composable
+fun CrosshairPreview(cfg: CrosshairConfig) {
+    Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(20.dp))
+        .background(Brush.linearGradient(listOf(Color(0xFF0E1A2B), Color(0xFF1B2E1F))))) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawIntoCanvas { c ->
+                CrosshairPainter.draw(c.nativeCanvas, size.width / 2f + cfg.offsetX * density,
+                    size.height / 2f + cfg.offsetY * density, cfg, density)
+            }
+        }
+    }
+}
+
+// ───────────────────────── SENSI ─────────────────────────
+
+@Composable
+fun SensiScreen() {
+    val ctx = LocalContext.current
+    var values by remember { mutableStateOf(SensiStore.load(ctx)) }
+    fun upd(v: List<Int>) { values = v; SensiStore.save(ctx, v) }
+
+    SectionTitle("SENSI LAB", "Atur sensi in-game tanpa ubah DPI")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SENSI_PRESETS.forEach { (name, v) -> Chip(name, values == v) { upd(v) } }
+    }
+    PanelCard {
+        SENSI_LABELS.forEachIndexed { i, label ->
+            LabeledSlider(label, values[i], 0, 100) { n ->
+                upd(values.toMutableList().also { it[i] = n })
+            }
+        }
+    }
+    PanelCard {
+        Text("Cara pakai", fontWeight = FontWeight.Bold)
+        Text("1. Atur angka di sini.\n2. Buka Free Fire → Pengaturan → Sensitivitas.\n" +
+                "3. Samakan angkanya. Saat bermain, tekan tombol S di jendela mengambang untuk melihat angkanya.",
+            color = Muted, fontSize = 12.sp)
+    }
+    PanelCard {
+        Text("Biar layar terasa licin", fontWeight = FontWeight.Bold)
+        Text("• Set refresh rate ke maksimum (Tools → Display).\n" +
+                "• Matikan battery saver, aktifkan mode performa jika ada.\n" +
+                "• Bersihkan layar & jari; gunakan screen protector yang licin.\n" +
+                "• Tutup aplikasi latar belakang agar suhu tidak naik.",
+            color = Muted, fontSize = 12.sp)
+    }
+    Text("Preset hanyalah titik awal. Android tidak mengizinkan app mengubah sensitivitas sentuh sistem " +
+            "tanpa root, jadi penyesuaian dilakukan di dalam game.", color = Muted, fontSize = 11.sp)
+}
+
+// ───────────────────────── DEVICE ─────────────────────────
+
+@Composable
+fun DeviceScreen() {
+    val ctx = LocalContext.current
+    SectionTitle("DEVICE", "Ringkasan perangkat")
+    InfoRow("Model", "${Build.MANUFACTURER} ${Build.MODEL}")
+    InfoRow("Android", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+    InfoRow("Refresh rate", remember { getRefreshInfo(ctx) })
+    InfoRow("DPI", "Tidak diubah oleh SmoothX")
+
+    SectionTitle("SHORTCUT", "Buka pengaturan sistem terkait")
+    ToolCard("Display settings", "Naikkan refresh rate ke maksimum.", Icons.Default.DisplaySettings) {
+        ctx.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+    }
+    ToolCard("Battery settings", "Matikan hemat baterai saat bermain.", Icons.Default.BatteryFull) {
+        ctx.startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+    }
+    ToolCard("Jangan Ganggu", "Hindari notifikasi saat bermain.", Icons.Default.SportsEsports) {
+        ctx.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+    ToolCard("App information", "Izin & baterai SmoothX.", Icons.Default.AppSettingsAlt) {
+        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + ctx.packageName)))
+    }
+}
+
+// ───────────────────────── KOMPONEN ─────────────────────────
 
 @Composable
 fun Header() {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(
-            Brush.linearGradient(listOf(Cyan, Color(0xFF3478FF)))), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(Cyan, Color(0xFF3478FF)))),
+            contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Bolt, null, tint = Bg, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column {
             Text("SMOOTHX", fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             Text("GAMING OPTIMIZER", fontSize = 10.sp, color = Muted, letterSpacing = 1.5.sp)
         }
-        Surface(color = Color(0xFF102B31), shape = CircleShape) {
-            Text("● READY", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-        }
-    }
-}
-
-@Composable
-fun HeroCard(boosted: Boolean, progress: Float, onBoost: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF172C43), Color(0xFF101A2A), Color(0xFF102B35))))
-        .padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("YOUR GAME,\nFEEL SMOOTHER.", fontSize = 25.sp, lineHeight = 30.sp,
-                    fontWeight = FontWeight.ExtraBold)
-                Text("Optimasi aman tanpa ubah DPI", color = Muted, fontSize = 12.sp)
-            }
-            Icon(Icons.Default.Speed, null, tint = Cyan, modifier = Modifier.size(54.dp))
-        }
-        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(5.dp)
-            .clip(CircleShape), color = Cyan, trackColor = Color(0xFF26384B))
-        Button(onClick = onBoost, modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = if (boosted) Color(0xFF244153) else Cyan),
-            shape = RoundedCornerShape(15.dp)) {
-            Icon(if (boosted) Icons.Default.CheckCircle else Icons.Default.Bolt, null,
-                tint = if (boosted) Cyan else Bg)
-            Spacer(Modifier.width(8.dp))
-            Text(if (boosted) "SAFE MODE ACTIVE" else "ACTIVATE SMOOTH MODE",
-                color = if (boosted) Color.White else Bg, fontWeight = FontWeight.Bold)
-        }
-        Text(if (boosted) "Mode tampilan aplikasi aktif. Tidak ada perubahan sistem yang dipaksakan."
-            else "Satu sentuhan untuk mengaktifkan tampilan mode gaming SmoothX.",
-            color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -201,35 +360,36 @@ fun SectionTitle(title: String, subtitle: String) {
 }
 
 @Composable
-fun GameCard(found: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable { onClick() }
-        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF26344A)),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.SportsEsports, null, tint = Cyan, modifier = Modifier.size(27.dp))
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Free Fire", fontWeight = FontWeight.Bold)
-            Text(if (found) "Game terdeteksi • Tap untuk buka" else "Buka halaman instalasi game",
-                color = Muted, fontSize = 11.sp)
-        }
-        Icon(Icons.Default.PlayArrow, null, tint = Cyan)
+fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+@Composable
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(12.dp))
+        .background(if (selected) Cyan else Color(0xFF1C2A3E))
+        .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Text(text, color = if (selected) Bg else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-fun MetricCard(title: String, value: String, note: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp)) {
-        Text(title, color = Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Cyan)
-        Text(note, color = Muted, fontSize = 10.sp)
+fun LabeledSlider(label: String, value: Int, min: Int, max: Int, unit: String = "", onChange: (Int) -> Unit) {
+    Column {
+        Row {
+            Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("$value$unit", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
+            valueRange = min.toFloat()..max.toFloat(),
+            colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan,
+                inactiveTrackColor = Color(0xFF26384B)))
     }
 }
 
 @Composable
-fun ToolCard(title: String, desc: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
+fun ToolCard(title: String, desc: String, icon: ImageVector, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
         .clickable { action() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Cyan, modifier = Modifier.size(27.dp))
@@ -251,16 +411,18 @@ fun InfoRow(label: String, value: String) {
     }
 }
 
+// ───────────────────────── HELPER ─────────────────────────
+
 fun findGame(context: Context): Intent? {
     val pm = context.packageManager
     return pm.getLaunchIntentForPackage("com.dts.freefireth")
         ?: pm.getLaunchIntentForPackage("com.dts.freefiremax")
 }
 
-fun getRefreshRate(context: Context): String {
-    return try {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val rate = if (Build.VERSION.SDK_INT >= 30) wm.defaultDisplay.refreshRate else wm.defaultDisplay.refreshRate
-        "${rate.toInt()} Hz"
-    } catch (_: Exception) { "Tidak tersedia" }
-}
+fun getRefreshInfo(context: Context): String = try {
+    val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    val d = dm.getDisplay(Display.DEFAULT_DISPLAY)
+    val cur = d.refreshRate.roundToInt()
+    val max = d.supportedModes.maxOf { it.refreshRate }.roundToInt()
+    "$cur Hz (maks $max Hz)"
+} catch (_: Exception) { "Tidak tersedia" }
