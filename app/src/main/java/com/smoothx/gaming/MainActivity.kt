@@ -99,8 +99,12 @@ fun SmoothXApp() {
                         item { SectionTitle("QUICK STATUS", "Informasi perangkat saat ini") }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MetricCard("Refresh rate", refresh, "Display")
-                                MetricCard("DPI", "Tidak diubah", "System safe")
+                                Box(Modifier.weight(1f)) {
+                                    MetricCard("Refresh rate", refresh, "Display")
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    MetricCard("DPI", "Tidak diubah", "System safe")
+                                }
                             }
                         }
                         item {
@@ -165,8 +169,7 @@ fun HeroCard(boosted: Boolean, progress: Float, onBoost: () -> Unit) {
         .padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("YOUR GAME,
-FEEL SMOOTHER.", fontSize = 25.sp, lineHeight = 30.sp,
+                Text("YOUR GAME,\nFEEL SMOOTHER.", fontSize = 25.sp, lineHeight = 30.sp,
                     fontWeight = FontWeight.ExtraBold)
                 Text("Optimasi aman tanpa ubah DPI", color = Muted, fontSize = 12.sp)
             }
@@ -217,7 +220,7 @@ fun GameCard(found: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun MetricCard(title: String, value: String, note: String) {
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp)) {
         Text(title, color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
         Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Cyan)
